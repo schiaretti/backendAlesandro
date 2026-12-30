@@ -14,11 +14,14 @@ import auth from './middlewares/auth.js';
 const prisma = new PrismaClient();
 const app = express();
 const PORT = process.env.PORT || 3000;
-const CORS_ORIGIN = process.env.CORS_ORIGIN || '*'; // Adicionado valor padrão por segurança
+const CORS_ORIGINS = (process.env.CORS_ORIGIN || '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 
 // CORS configuration
 app.use(cors({
-  origin: CORS_ORIGIN,
+  origin: CORS_ORIGINS.length > 0 ? CORS_ORIGINS : false,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'x-auth-token', 'x-requested-with'],
   exposedHeaders: ['Authorization', 'x-file-id'],
@@ -40,7 +43,6 @@ app.use('/api', auth, privateRoutes); // Aplica middleware de autenticação às
 // Simplificado: Verifica apenas a conexão com o banco de dados
 app.get('/health', async (req, res) => {
   let dbOk = false;
-  let dbError = null;
 
   // Verifica o Banco de Dados
   try {
@@ -48,52 +50,19 @@ app.get('/health', async (req, res) => {
     dbOk = true;
   } catch (error) {
     console.error('Health Check: Falha na consulta ao banco de dados:', error);
-    dbError = error.message;
   }
 
   // Determina o status geral e o código de resposta
   const overallOk = dbOk; // Verificação do sistema de arquivos removida
   const statusCode = overallOk ? 200 : 503;
 
-  res.status(statusCode).json({
-    status: overallOk ? 'OK' : 'SERVICE_UNAVAILABLE',
-    services: {
-      database: { ok: dbOk, error: dbError }
-      // Verificação do sistema de arquivos removida
-    },
-    system: {
-      nodeVersion: process.version,
-      environment: process.env.NODE_ENV || 'development'
-    },
-    timestamp: new Date().toISOString()
-  });
+  res.status(statusCode).json({ status: overallOk ? 'OK' : 'SERVICE_UNAVAILABLE' });
 });
 
 // --- System Info Endpoint (Async) ---
 // Simplificado: Informações do sistema de arquivos removidas
 app.get('/system/info', async (req, res) => {
-  try {
-    // Informações do sistema de arquivos removidas
-    res.status(200).json({
-      status: 'online',
-      uptime: process.uptime(),
-      environment: process.env.NODE_ENV || 'development',
-      // Seção 'resources' removida
-      endpoints: {
-        public: {
-          login: 'POST /api/login',
-          health: 'GET /health'
-        },
-        private: {
-          postes: 'POST /api/postes', // Exemplo adicionado
-          // Adicione outros endpoints privados aqui para informação
-        }
-      }
-    });
-  } catch (error) {
-    console.error('Erro ao buscar informações do sistema:', error);
-    res.status(500).json({ success: false, message: 'Falha ao recuperar informações do sistema' });
-  }
+  res.status(200).json({ status: 'online' });
 });
 
 // --- Error Handling Middleware ---
@@ -149,7 +118,6 @@ app.use((err, req, res, next) => {
     success: false,
     message: err.message || 'Ocorreu um erro interno no servidor.',
     reference: `ERR-${Date.now()}`,
-    // Incluir stack apenas em desenvolvimento
     ...(process.env.NODE_ENV === 'development' && { stack: err.stack })
   });
 });
