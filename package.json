@@ -15,6 +15,7 @@
   
       
     "start": "node server.js",
+    "reset-admin": "node scripts/reset-admin.js",
   
       
     "dev": "nodemon server.js",
