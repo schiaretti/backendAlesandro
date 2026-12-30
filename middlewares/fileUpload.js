@@ -116,8 +116,9 @@ const handleUpload = (options = {}) => {
             }
           });
 
-          // Torna o arquivo público
-          await fileRef.makePublic();
+          // Fase 0: fotos novas NÃO são tornadas públicas.
+          // Acesso controlado (URL assinada/expirável) é fase seguinte;
+          // fotos antigas já públicas continuam públicas até serem tratadas.
 
           // Obtém URL pública
           //const publicUrl = `https://storage.googleapis.com/${bucket.name}/${fileRef.name}`;

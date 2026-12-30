@@ -1,19 +1,19 @@
-import jwt from 'jsonwebtoken'; // Adicione esta linha no topo
-
+import jwt from 'jsonwebtoken';
 
 const auth = (req, res, next) => {
-    // Verifica múltiplos locais onde o token pode estar
-    const token = req.headers['authorization']?.split(' ')[1] || 
-                 req.headers['x-auth-token'] || 
+    if (!process.env.JWT_SECRET) {
+        return res.status(500).json({
+            success: false,
+            message: 'Erro interno no servidor',
+            code: 'INTERNAL_SERVER_ERROR'
+        });
+    }
+
+    const token = req.headers['authorization']?.split(' ')[1] ||
+                 req.headers['x-auth-token'] ||
                  req.cookies?.token;
 
-    console.log('Token recebido:', token); // Debug adicional
-
     if (!token) {
-        console.error('Token não encontrado em:', {
-            headers: req.headers,
-            cookies: req.cookies
-        });
         return res.status(401).json({
             success: false,
             message: 'Autenticação necessária',
@@ -27,10 +27,8 @@ const auth = (req, res, next) => {
             id: decoded.id,
             nivel: decoded.nivel
         };
-        console.log('Usuário autenticado:', req.usuario); // Debug
         next();
     } catch (error) {
-        console.error('Token inválido:', error.message);
         return res.status(403).json({
             success: false,
             message: 'Token inválido ou expirado',
@@ -38,4 +36,4 @@ const auth = (req, res, next) => {
         });
     }
 };
-export default auth
+export default auth;

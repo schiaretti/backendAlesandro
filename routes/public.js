@@ -6,6 +6,7 @@ import jwt from 'jsonwebtoken';
 // Importa as funções necessárias do middleware de upload
 // Certifique-se que o caminho para fileUpload.js está correto
 import { handleUpload, cleanUploads } from '../middlewares/fileUpload.js';
+import auth from '../middlewares/auth.js';
 import { Upload } from '@aws-sdk/lib-storage';
 
 const prisma = new PrismaClient();
@@ -30,10 +31,10 @@ router.post('/login', async (req, res) => {
         });
 
         if (!usuario) {
-            return res.status(404).json({
+            return res.status(401).json({
                 success: false,
-                message: 'Usuário não encontrado',
-                code: 'USER_NOT_FOUND'
+                message: 'Credenciais inválidas',
+                code: 'INVALID_CREDENTIALS'
             });
         }
 
@@ -77,8 +78,7 @@ router.post('/login', async (req, res) => {
 });
 
 // --- Rota para Contar Usuários ---
-router.get('/count-usuarios', async (req, res) => {
-    console.log('Contagem de usuários solicitada');
+router.get('/count-usuarios', auth, async (req, res) => {
     try {
         const count = await prisma.usuarios.count(); // Ou o nome do seu modelo de usuários
         res.json({ success: true, count: count });
@@ -94,8 +94,7 @@ router.get('/count-usuarios', async (req, res) => {
 });
 
 // --- Rota para Listar Postes --- 
-router.get('/listar-postes', async (req, res) => {
-    console.log('Iniciando listagem de postes');
+router.get('/listar-postes', auth, async (req, res) => {
     try {
         const { page = 1, limit = 1000 } = req.query;
         const skip = (parseInt(page) - 1) * parseInt(limit);
@@ -165,8 +164,7 @@ router.get('/listar-postes', async (req, res) => {
 });
 
 // --- Rota para Contar Postes --- 
-router.get('/count-postes', async (req, res) => {
-    console.log('Contagem de postes solicitada');
+router.get('/count-postes', auth, async (req, res) => {
     try {
         const count = await prisma.postes.count({
             where: {
@@ -188,10 +186,7 @@ router.get('/count-postes', async (req, res) => {
 
 // --- Rota para Criar Poste (com Upload Local) --- 
 
-router.post('/postes', handleUpload({ maxFiles: 10 }), async (req, res) => {
-    console.log('Recebida requisição POST /api/postes');
-    console.log('Body:', req.body);
-    console.log('Files:', req.files ? `${req.files.length} arquivos recebidos` : 'Nenhum arquivo recebido');
+router.post('/postes', auth, handleUpload({ maxFiles: 10 }), async (req, res) => {
 
     // Garantir que files seja um array vazio se não houver arquivos, para evitar erros no map
     const files = req.files || [];
@@ -201,7 +196,7 @@ router.post('/postes', handleUpload({ maxFiles: 10 }), async (req, res) => {
         const { body } = req;
 
         // 1. Validação de campos obrigatórios
-        const requiredFields = ['cidade', 'endereco', 'numero', 'usuarioId', 'numeroIdentificacao', 'coords'];
+        const requiredFields = ['cidade', 'endereco', 'numero', 'numeroIdentificacao', 'coords'];
         const missingFields = requiredFields.filter(field => !body[field]);
 
         if (missingFields.length > 0) {
@@ -238,7 +233,6 @@ router.post('/postes', handleUpload({ maxFiles: 10 }), async (req, res) => {
             if (isNaN(latitude) || isNaN(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
                 throw new Error('Valores de coordenadas fora da faixa permitida.');
             }
-            console.log('Coordenadas validadas:', { latitude, longitude });
         } catch (error) {
             console.warn('Erro ao validar coordenadas:', error.message);
             if (fileUrls.length > 0) await cleanUploads(fileUrls);
@@ -275,7 +269,7 @@ router.post('/postes', handleUpload({ maxFiles: 10 }), async (req, res) => {
             endereco: body.endereco,
             numero: body.numero,
             cep: body.cep,
-            usuarioId: body.usuarioId,
+            usuarioId: req.usuario.id, // autor vem do JWT; usuarioId do corpo é ignorado
             localizacao: body.localizacao || null,
             emFrente: body.emFrente || null,
             transformador: body.transformador === 'true' ? true : (body.transformador === 'false' ? false : null),
@@ -324,7 +318,6 @@ router.post('/postes', handleUpload({ maxFiles: 10 }), async (req, res) => {
             }
         });
 
-        console.log('Poste criado com sucesso:', novoPoste.id);
         res.status(201).json({
             success: true,
             message: 'Poste cadastrado com sucesso!',
@@ -340,7 +333,6 @@ router.post('/postes', handleUpload({ maxFiles: 10 }), async (req, res) => {
 
         // CORREÇÃO APLICADA AQUI: Usar fileUrls (lista de URLs válidas)
         if (fileUrls.length > 0) {
-            console.log('Limpando arquivos enviados ao Firebase devido a erro...');
             await cleanUploads(fileUrls);
         }
 
@@ -364,11 +356,9 @@ router.post('/postes', handleUpload({ maxFiles: 10 }), async (req, res) => {
 
 
 // --- Rota para Atualizar Localização do Poste --- 
-router.patch('/api/postes/:id/location', async (req, res) => {
+const atualizarLocalizacaoPoste = async (req, res) => {
     const { id } = req.params;
     const { latitude, longitude } = req.body;
-    console.log(`Recebida requisição PATCH /api/postes/${id}/location`);
-    console.log('Body:', req.body);
 
     try {
         // Validação básica
@@ -398,7 +388,6 @@ router.patch('/api/postes/:id/location', async (req, res) => {
             select: { id: true, numeroIdentificacao: true, latitude: true, longitude: true, endereco: true, cidade: true }
         });
 
-        console.log(`Localização do poste ${id} atualizada com sucesso.`);
         res.json({ success: true, message: 'Localização atualizada com sucesso', data: posteAtualizado });
 
     } catch (error) {
@@ -413,9 +402,13 @@ router.patch('/api/postes/:id/location', async (req, res) => {
             details: process.env.NODE_ENV === 'development' ? error.message : undefined
         });
     }
-});
 
-router.get('/relatorios/postes', async (req, res) => {
+};
+router.patch('/api/postes/:id/location', auth, atualizarLocalizacaoPoste);
+router.put('/postes/:id/localizacao', auth, atualizarLocalizacaoPoste);
+router.patch('/postes/:id/localizacao', auth, atualizarLocalizacaoPoste);
+
+router.get('/relatorios/postes', auth, async (req, res) => {
     try {
         // 1. OBTER TODOS OS PARÂMETROS DA REQUISIÇÃO
         const {
@@ -749,7 +742,7 @@ router.get('/relatorios/postes', async (req, res) => {
         };
 
         // Configura cabeçalho de cache
-        res.set('Cache-Control', 'public, max-age=300');
+        res.set('Cache-Control', 'private, no-store');
 
         res.json(response);
 
